@@ -325,6 +325,23 @@ async function sendQueuedRow(opts: {
       formatErrorForLog(waError),
     );
 
+    // TEMP DIAGNOSTIC: when the parsed error carries no detail at all, capture
+    // the raw thrown error so the real shape can be inspected via the events
+    // table instead of guessed at. Safe to remove once this is understood.
+    if (waError.code === null && waError.detail === null) {
+      await supabase.from("events").insert({
+        workspace_id: workspaceId,
+        type: "dispatch_unparsed_send_error",
+        level: "warn",
+        payload: {
+          errorType: sendErr?.constructor?.name ?? typeof sendErr,
+          message: sendErr instanceof Error ? sendErr.message : String(sendErr),
+          status: (sendErr as { status?: unknown })?.status ?? null,
+          body: (sendErr as { body?: unknown })?.body ?? null,
+        },
+      });
+    }
+
     if (retryable && !opts.recordRetryableFailure) {
       // Nothing left; the caller sends the same text again. The row stays (a
       // deleted row would linger in open inboxes, which only hear inserts and

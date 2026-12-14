@@ -175,6 +175,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const normalized = parseInbound(body, eventName);
     if (!normalized) {
+      // TEMP DIAGNOSTIC: capture the raw payload when a message.received event
+      // fails to parse (e.g. a contact with no phone number, only a WhatsApp
+      // username) so the real field shape can be inspected via the events
+      // table instead of guessed at. Safe to remove once the real fix lands.
+      if (eventName === "whatsapp.message.received") {
+        await supabase.from("events").insert({
+          workspace_id: ws.workspace_id,
+          type: "webhook_unparsed_inbound",
+          level: "warn",
+          payload: { eventName, body },
+        });
+      }
       return NextResponse.json({ received: true });
     }
 

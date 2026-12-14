@@ -24,7 +24,10 @@ export type MessageType =
 export interface ContactRow {
   id: string;
   workspace_id: string;
-  phone: string;
+  /** Null for a contact who messages via WhatsApp's username privacy feature. */
+  phone: string | null;
+  whatsapp_user_id: string | null;
+  whatsapp_username: string | null;
   name: string | null;
   email: string | null;
   stage: string | null;

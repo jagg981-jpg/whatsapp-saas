@@ -49,8 +49,8 @@ export function ConversationItem({
   onClick,
 }: ConversationItemProps) {
   const { contact, last_message, unread_count, last_message_at } = conversation;
-  const displayName = contact.name ?? contact.phone;
-  const initials = getInitials(contact.name, contact.phone);
+  const displayName = contact.name ?? contact.phone ?? contact.whatsapp_username ?? "Sin nombre";
+  const initials = getInitials(contact.name, contact.phone ?? contact.whatsapp_username ?? "");
   const preview = truncate(last_message?.body ?? null, 60);
   const time = timeAgo(last_message_at);
 

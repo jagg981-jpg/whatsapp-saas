@@ -9,7 +9,11 @@ import { DEFAULT_COUNTRY_CODE, normalizePhone } from "./phone";
  * NormalizedInbound both satisfy it) — all processInbound needs.
  */
 export interface InboundMessage {
-  from: string;
+  /** Null for a contact who messages via WhatsApp's username privacy feature. */
+  from: string | null;
+  /** Meta's persistent business-scoped user id — the identity when `from` is null. */
+  waUserId?: string | null;
+  waUsername?: string | null;
   type: string;
   text: string | null;
   wamid: string;
@@ -68,26 +72,38 @@ export async function processInbound(
     ((biRow?.structured as { default_country_code?: string } | null)
       ?.default_country_code as string) ?? DEFAULT_COUNTRY_CODE;
 
-  const phone = normalizePhone(normalized.from, defaultCc);
+  const phone = normalized.from ? normalizePhone(normalized.from, defaultCc) : null;
+  const waUserId = normalized.waUserId ?? null;
+
+  if (!phone && !waUserId) {
+    throw new Error(
+      "[normalizer] inbound message has neither a phone number nor a whatsapp_user_id",
+    );
+  }
 
   // 1. Upsert contact
   // A user messaging the business first is implicit opt-in for service
   // messages within the 24h window, so inbound contacts are opted in — unless
   // they opted out explicitly: trg_contacts_opt_out keeps opt_in false while
-  // their phone is in contact_opt_outs.
+  // their phone is in contact_opt_outs. A username-only contact (no phone)
+  // can never match an opt-out row keyed by phone, so it stays opted in.
   const { data: contactData, error: contactError } = await supabase
     .from("contacts")
     .upsert(
       {
         workspace_id: workspaceId,
         phone,
+        whatsapp_user_id: waUserId,
+        whatsapp_username: normalized.waUsername ?? null,
         // Only update name when the incoming value is non-null
         name: normalized.customerName,
         opt_in: true,
         opt_in_at: new Date().toISOString(),
       },
       {
-        onConflict: "workspace_id,phone",
+        // A phone-bearing contact is keyed on phone even if Meta also sends a
+        // waUserId for it; a username-only contact has no phone to key on.
+        onConflict: phone ? "workspace_id,phone" : "workspace_id,whatsapp_user_id",
         ignoreDuplicates: false,
       },
     )

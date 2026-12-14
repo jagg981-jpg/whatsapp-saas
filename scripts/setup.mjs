@@ -288,7 +288,7 @@ function repairRetiredMigrations() {
   }
   log("Historial de migraciones: marco como revertidas las de la antigua rama provider/kapso y las de los PRs de la comunidad que main no tiene (no-op si nunca se aplicaron).");
   run(
-    `supabase migration repair --status reverted ${[
+    `supabase migration repair --remote --status reverted ${[
       ...RETIRED_KAPSO_BRANCH_MIGRATIONS,
       ...RETIRED_PR_STACK_MIGRATIONS,
     ].join(" ")}`,
@@ -306,7 +306,7 @@ function cmdDbPush(args) {
   log("(Si pide la DB password y corres esto sin interacción, exporta SUPABASE_DB_PASSWORD primero.)");
   run(`supabase link --project-ref ${ref}`);
   repairRetiredMigrations();
-  run("supabase db push");
+  run("supabase db push --remote");
   ok("Migraciones aplicadas (incluye pg_cron + pg_net).");
   log("➡️  Después del deploy: set-app-url <url> y luego cron-apply (o cron-sql) para agendar los crons (buffer-flush, automations y classify-topics).");
 }

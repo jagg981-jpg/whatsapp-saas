@@ -46,8 +46,21 @@ export function verifyKapsoSignature(
 export interface NormalizedInbound {
   /** Meta phone number ID that received the message — our routing identity */
   phoneNumberId: string | null;
-  /** Sender phone number (E.164) */
-  from: string;
+  /**
+   * Sender phone number (E.164), when Meta reveals one. A contact who writes
+   * via WhatsApp's "username" privacy feature never shares a phone number —
+   * null here means `waUserId` is the only identity available.
+   */
+  from: string | null;
+  /**
+   * Meta's persistent business-scoped user id for a username-only contact
+   * (Kapso: message.from_user_id / conversation.business_scoped_user_id).
+   * Present alongside `from` when Meta does send a phone too; the sole
+   * identity when it doesn't.
+   */
+  waUserId: string | null;
+  /** The contact's @username, when messaging without a phone number. */
+  waUsername: string | null;
   /** Message type as reported by Kapso */
   type: string;
   /** The provider's own message type, before clamping (e.g. "reaction"). */
@@ -187,10 +200,20 @@ export function parseInbound(
     const wamid = asString(message.id);
     if (!wamid) return null;
 
-    const from = asString(message.from);
-    if (!from) return null;
-
     const conversation = asRecord(event.conversation);
+
+    // A contact messaging via WhatsApp's "username" privacy feature carries
+    // no phone number at all — only a persistent business-scoped user id
+    // (Kapso: from_user_id / conversation.business_scoped_user_id) and a
+    // @username. Either identity is enough to record the contact; neither
+    // present means there is truly nothing to key it on.
+    const from = asString(message.from);
+    const waUserId =
+      asString(message.from_user_id) ??
+      asString(conversation?.business_scoped_user_id);
+    if (!from && !waUserId) return null;
+
+    const waUsername = asString(message.username) ?? asString(conversation?.username);
 
     // Routing identity: the BUSINESS number's Meta id. Never read
     // conversation.phone_number here — that is the CONTACT's number.
@@ -201,7 +224,14 @@ export function parseInbound(
     const msgType = asString(message.type) ?? "unknown";
     const createTime = toIsoTimestamp(message.timestamp);
 
-    const customerName = asString(asRecord(conversation?.kapso)?.contact_name);
+    // Kapso's real field is conversation.contact_name (top-level), not
+    // conversation.kapso.contact_name — kept as a fallback in case an older
+    // payload shape used it. message.username is the last resort so a
+    // username-only contact still gets a display name.
+    const customerName =
+      asString(conversation?.contact_name) ??
+      asString(asRecord(conversation?.kapso)?.contact_name) ??
+      waUsername;
 
     let text: string | null = null;
     let mediaLink: string | null = null;
@@ -250,6 +280,8 @@ export function parseInbound(
     return {
       phoneNumberId,
       from,
+      waUserId,
+      waUsername,
       type: toMessageType(msgType),
       rawType: msgType,
       text,

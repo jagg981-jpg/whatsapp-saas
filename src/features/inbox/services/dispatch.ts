@@ -152,7 +152,8 @@ function toWhatsAppError(sendErr: unknown): WhatsAppError {
 // ──────────────────────────────────────────────────────────────────────────────
 
 interface ContactPhoneRow {
-  phone: string;
+  phone: string | null;
+  whatsapp_user_id: string | null;
   opt_in: boolean | null;
 }
 
@@ -207,7 +208,7 @@ async function loadConversationAndPhone(
 
   const { data: contact, error: contactError } = await supabase
     .from("contacts")
-    .select("phone, opt_in")
+    .select("phone, whatsapp_user_id, opt_in")
     .eq("id", convRow.contact_id)
     .eq("workspace_id", workspaceId)
     .maybeSingle();
@@ -218,9 +219,14 @@ async function loadConversationAndPhone(
   if (!contact) return null;
 
   const contactRow = contact as ContactPhoneRow;
+  // A contact who wrote via WhatsApp's username privacy feature has no phone —
+  // the business-scoped user id is the recipient identity Meta expects instead.
+  const to = contactRow.phone ?? contactRow.whatsapp_user_id;
+  if (!to) return null;
+
   return {
     window_expires_at: convRow.window_expires_at,
-    toPhone: contactRow.phone,
+    toPhone: to,
     optIn: contactRow.opt_in !== false,
   };
 }

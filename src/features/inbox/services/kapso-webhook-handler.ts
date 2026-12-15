@@ -300,8 +300,10 @@ export function parseInbound(
 }
 
 export interface OutboundEcho {
-  /** Contact phone the business replied to */
-  to: string;
+  /** Contact phone the business replied to, when there is one */
+  to: string | null;
+  /** The business-scoped user id, for a contact with no phone */
+  toUserId: string | null;
   /** WhatsApp message ID of the human's message */
   wamid: string;
   /** Clamped message_type enum value */
@@ -346,7 +348,12 @@ export function parseOutboundEcho(
     const conversation = asRecord(event.conversation);
     const to =
       asString(message.to) ?? asString(conversation?.phone_number);
-    if (!to) return null;
+    // Mirrors the inbound from_user_id fallback: a human replying (from the
+    // Business App) to a username-only contact has no phone to echo either.
+    const toUserId =
+      asString(message.to_user_id) ??
+      asString(conversation?.business_scoped_user_id);
+    if (!to && !toUserId) return null;
 
     const msgType = asString(message.type) ?? "unknown";
 
@@ -363,6 +370,7 @@ export function parseOutboundEcho(
 
     return {
       to,
+      toUserId,
       wamid,
       type: toMessageType(msgType),
       text,

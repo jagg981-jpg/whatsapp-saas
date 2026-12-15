@@ -242,15 +242,17 @@ export async function processOutboundEcho(
     ((biRow?.structured as { default_country_code?: string } | null)
       ?.default_country_code as string) ?? DEFAULT_COUNTRY_CODE;
 
-  const phone = normalizePhone(echo.to, defaultCc);
+  const phone = echo.to ? normalizePhone(echo.to, defaultCc) : null;
 
   // Look up rather than upsert: an echo is not opt-in evidence, and a business
   // messaging someone first must not silently mark them as having consented.
+  // A username-only contact has no phone, so it's matched by its
+  // business-scoped user id instead.
   const { data: contactRow } = await supabase
     .from("contacts")
     .select("id")
     .eq("workspace_id", workspaceId)
-    .eq("phone", phone)
+    .eq(phone ? "phone" : "whatsapp_user_id", phone ?? echo.toUserId)
     .maybeSingle();
 
   if (!contactRow) {

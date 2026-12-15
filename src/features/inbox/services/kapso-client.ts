@@ -98,6 +98,22 @@ function wamidFromSendResponse(data: Record<string, unknown>): string {
   return typeof first?.id === "string" ? first.id : "";
 }
 
+/**
+ * Our phone numbers always normalize to "+<digits>" (see normalizePhone), so
+ * anything without a leading "+" here is a contact we only know by Meta's
+ * business-scoped user id (e.g. "CO.1859220088600226" for a WhatsApp username
+ * contact who never shared a phone number).
+ *
+ * Meta's Graph API addresses a BSUID through a `recipient` property, not `to`
+ * — `to` is for phone numbers only, and Meta ignores `recipient` when `to` is
+ * also present. Sending a BSUID as `to` gets accepted (a wamid comes back)
+ * but then fails to actually deliver, async, with error 131026 "Message
+ * Undeliverable" — Meta tried to route it as a phone number.
+ */
+function addressingField(to: string): { to: string } | { recipient: string } {
+  return to.startsWith("+") ? { to } : { recipient: to };
+}
+
 export interface SendTextResult {
   id: string;
   wamid: string;
@@ -128,7 +144,7 @@ export async function sendText(
       method: "POST",
       body: JSON.stringify({
         messaging_product: "whatsapp",
-        to,
+        ...addressingField(to),
         type: "text",
         text: { body },
       }),
@@ -195,7 +211,7 @@ export async function sendTemplate(
       method: "POST",
       body: JSON.stringify({
         messaging_product: "whatsapp",
-        to,
+        ...addressingField(to),
         type: "template",
         template: {
           name: templateName,

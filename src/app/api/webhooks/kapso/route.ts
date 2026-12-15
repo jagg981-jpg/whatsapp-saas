@@ -169,22 +169,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const statusData = parseStatusUpdate(body, eventName);
       if (statusData) {
         await applyMessageStatus(supabase, ws.workspace_id, statusData);
-        // TEMP DIAGNOSTIC: a 'failed' status with no parseable error detail —
-        // capture the raw event so the real shape can be inspected via the
-        // events table. Safe to remove once this is understood.
-        if (
-          eventName === "whatsapp.message.failed" &&
-          statusData.error &&
-          statusData.error.code === null &&
-          statusData.error.detail === null
-        ) {
-          await supabase.from("events").insert({
-            workspace_id: ws.workspace_id,
-            type: "webhook_unparsed_failed_status",
-            level: "warn",
-            payload: { eventName, body },
-          });
-        }
       }
       return NextResponse.json({ received: true });
     }

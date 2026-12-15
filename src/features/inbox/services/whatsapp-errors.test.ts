@@ -194,6 +194,37 @@ test("el extractor busca en los distintos candidatos del sobre de Kapso", () => 
   }
 });
 
+test("un whatsapp.message.failed real anida el error en kapso.statuses[0].errors, no en kapso.error", () => {
+  // Payload real capturado el 2026-12-14 al responderle a un contacto que
+  // escribe sin número (WhatsApp username): Meta devolvió 131026 ahí, y el
+  // extractor no lo encontraba — quedaba null/null/unknown.
+  const err = extractWebhookError({
+    message: {
+      id: "wamid.X",
+      kapso: {
+        statuses: [
+          {
+            id: "wamid.X",
+            status: "failed",
+            errors: [
+              {
+                code: 131026,
+                title: "Message undeliverable",
+                error_data: { details: "Message Undeliverable." },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  assert.equal(err.code, 131026);
+  assert.equal(err.source, "webhook");
+  assert.match(err.message, /no tenga WhatsApp/);
+  assertNoLeak(err.message);
+});
+
 test("errors[] con varias entradas se queda con la primera que trae código", () => {
   const err = extractWebhookError({
     errors: [{ title: "sin codigo" }, { code: 132015 }],

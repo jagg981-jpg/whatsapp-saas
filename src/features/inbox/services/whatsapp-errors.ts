@@ -439,6 +439,11 @@ export function extractWebhookError(event: unknown): WhatsAppError {
   const rec = asRecord(event);
   const message = asRecord(rec?.message);
   const ycloud = asRecord(rec?.whatsappMessage);
+  const kapso = asRecord(message?.kapso);
+  // Kapso nests the error one level deeper than Meta's own webhook shape:
+  // message.kapso.statuses[0].errors, not message.kapso.error.
+  const kapsoStatuses = Array.isArray(kapso?.statuses) ? kapso.statuses : [];
+  const kapsoStatusErrors = asRecord(kapsoStatuses[0])?.errors;
   const candidates: unknown[] = [
     ycloud?.whatsappApiError,
     ycloud && (ycloud.errorCode ?? ycloud.errorMessage)
@@ -447,7 +452,8 @@ export function extractWebhookError(event: unknown): WhatsAppError {
     message?.errors,
     rec?.errors,
     rec?.error,
-    asRecord(message?.kapso)?.error,
+    kapso?.error,
+    kapsoStatusErrors,
   ];
 
   let fallback: WhatsAppError | null = null;

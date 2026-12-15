@@ -329,17 +329,32 @@ async function sendQueuedRow(opts: {
     // the raw thrown error so the real shape can be inspected via the events
     // table instead of guessed at. Safe to remove once this is understood.
     if (waError.code === null && waError.detail === null) {
-      await supabase.from("events").insert({
-        workspace_id: workspaceId,
-        type: "dispatch_unparsed_send_error",
-        level: "warn",
-        payload: {
-          errorType: sendErr?.constructor?.name ?? typeof sendErr,
+      try {
+        const diagPayload = {
+          errorType:
+            sendErr instanceof Error ? sendErr.constructor.name : typeof sendErr,
           message: sendErr instanceof Error ? sendErr.message : String(sendErr),
           status: (sendErr as { status?: unknown })?.status ?? null,
-          body: (sendErr as { body?: unknown })?.body ?? null,
-        },
-      });
+          body: JSON.parse(
+            JSON.stringify((sendErr as { body?: unknown })?.body ?? null),
+          ),
+          stack: sendErr instanceof Error ? (sendErr.stack ?? null) : null,
+        };
+        const { error: diagError } = await supabase.from("events").insert({
+          workspace_id: workspaceId,
+          type: "dispatch_unparsed_send_error",
+          level: "warn",
+          payload: diagPayload,
+        });
+        if (diagError) {
+          console.error("[dispatch] diag insert failed:", diagError.message);
+        }
+      } catch (diagErr) {
+        console.error(
+          "[dispatch] diag insert threw:",
+          diagErr instanceof Error ? diagErr.message : String(diagErr),
+        );
+      }
     }
 
     if (retryable && !opts.recordRetryableFailure) {

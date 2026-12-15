@@ -44,6 +44,14 @@ const fakeSvc = {
         }),
       };
     },
+    insert: (row: Row) => {
+      upserts.push({ table, row });
+      return {
+        select: () => ({
+          single: async () => ({ data: { id: `${table}_1`, ...row }, error: null }),
+        }),
+      };
+    },
   }),
 };
 mock.module("@supabase/supabase-js", { exports: { createClient: () => fakeSvc } });

@@ -81,34 +81,61 @@ export async function processInbound(
     );
   }
 
-  // 1. Upsert contact
+  // 1. Resolve the existing contact, if any, by whichever identity this
+  // message carries. Meta can send both a phone and a waUserId for the same
+  // contact (not just one or the other, as a single upsert key assumes), so
+  // check both — otherwise a message that carries a different combination
+  // than the contact's stored row can upsert against the wrong key and hit
+  // the *other* identity's unique constraint as a raw duplicate-key error.
+  let existingContactId: string | null = null;
+  if (phone) {
+    const { data } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("phone", phone)
+      .maybeSingle();
+    existingContactId = (data as { id: string } | null)?.id ?? null;
+  }
+  if (!existingContactId && waUserId) {
+    const { data } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("whatsapp_user_id", waUserId)
+      .maybeSingle();
+    existingContactId = (data as { id: string } | null)?.id ?? null;
+  }
+
   // A user messaging the business first is implicit opt-in for service
   // messages within the 24h window, so inbound contacts are opted in — unless
   // they opted out explicitly: trg_contacts_opt_out keeps opt_in false while
   // their phone is in contact_opt_outs. A username-only contact (no phone)
   // can never match an opt-out row keyed by phone, so it stays opted in.
-  const { data: contactData, error: contactError } = await supabase
-    .from("contacts")
-    .upsert(
-      {
-        workspace_id: workspaceId,
-        phone,
-        whatsapp_user_id: waUserId,
-        whatsapp_username: normalized.waUsername ?? null,
-        // Only update name when the incoming value is non-null
-        name: normalized.customerName,
-        opt_in: true,
-        opt_in_at: new Date().toISOString(),
-      },
-      {
-        // A phone-bearing contact is keyed on phone even if Meta also sends a
-        // waUserId for it; a username-only contact has no phone to key on.
-        onConflict: phone ? "workspace_id,phone" : "workspace_id,whatsapp_user_id",
-        ignoreDuplicates: false,
-      },
-    )
-    .select()
-    .single();
+  const contactPatch: Record<string, unknown> = {
+    opt_in: true,
+    opt_in_at: new Date().toISOString(),
+  };
+  // Only set an identity/name field when this message actually carries it —
+  // never overwrite an already-known phone, waUserId, username or name with
+  // null just because this particular payload omitted it.
+  if (phone) contactPatch.phone = phone;
+  if (waUserId) contactPatch.whatsapp_user_id = waUserId;
+  if (normalized.waUsername) contactPatch.whatsapp_username = normalized.waUsername;
+  if (normalized.customerName) contactPatch.name = normalized.customerName;
+
+  const { data: contactData, error: contactError } = existingContactId
+    ? await supabase
+        .from("contacts")
+        .update(contactPatch)
+        .eq("id", existingContactId)
+        .select()
+        .single()
+    : await supabase
+        .from("contacts")
+        .insert({ workspace_id: workspaceId, phone, whatsapp_user_id: waUserId, ...contactPatch })
+        .select()
+        .single();
 
   if (contactError || !contactData) {
     throw new Error(
